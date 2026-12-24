@@ -1,0 +1,89 @@
+<!doctype html>
+<!--
+  Spotify login redirect for an LED matrix display. Spotify only accepts HTTPS
+  redirect URIs, while the device in the home network only speaks HTTP.
+
+  The device starts the login with state = "<random>.<base64url of its own
+  address>", e.g. "http://192.168.1.50". Spotify sends the browser back here
+  with ?code=...&state=...; this page forwards both to
+  <address>/api/spotify/callback on the device, which checks the random part
+  and exchanges the code for tokens. Only addresses in a home network are
+  accepted, so the page can't be used to redirect anywhere else.
+-->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="referrer" content="no-referrer" />
+		<title>Spotify login</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+			}
+			body {
+				margin: 0;
+				min-height: 100vh;
+				display: grid;
+				place-items: center;
+				font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+				background: #f4f5f7;
+				color: #16181d;
+			}
+			@media (prefers-color-scheme: dark) {
+				body {
+					background: #0f1115;
+					color: #eceef2;
+				}
+			}
+			main {
+				max-width: 420px;
+				padding: 24px;
+				text-align: center;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<h1>Spotify login</h1>
+			<p id="message">Connecting to your display …</p>
+		</main>
+		<script>
+			const show = (text) => (document.getElementById("message").textContent = text);
+
+			// Address of the device from the state: "<random>.<base64url address>"
+			function deviceAddress(state) {
+				const encoded = (state || "").split(".")[1];
+				if (!encoded) return null;
+				let address;
+				try {
+					address = new URL(atob(encoded.replace(/-/g, "+").replace(/_/g, "/")));
+				} catch (e) {
+					return null;
+				}
+				const host = address.hostname;
+				const privateHost =
+					host.endsWith(".local") ||
+					/^10\./.test(host) ||
+					/^192\.168\./.test(host) ||
+					/^172\.(1[6-9]|2\d|3[01])\./.test(host);
+				if (address.protocol !== "http:" || !privateHost) return null;
+				return address.origin;
+			}
+
+			const params = new URLSearchParams(location.search);
+			const device = deviceAddress(params.get("state"));
+			if (!device) {
+				show("Invalid request. Please start the Spotify login again from the device's web page.");
+			} else if (params.get("error")) {
+				show("Spotify login was cancelled. You can try again from the device's web page.");
+			} else if (!params.get("code")) {
+				show("No login code received. Please try again.");
+			} else {
+				const target = new URL("/api/spotify/callback", device);
+				target.searchParams.set("code", params.get("code"));
+				target.searchParams.set("state", params.get("state"));
+				location.replace(target.href);
+			}
+		</script>
+	</body>
+</html>
